@@ -15,7 +15,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '4.4.1'
-      - name: Unzip, Patch ForgeGradle & Build JAR
+      - name: Unzip, Patch 1.7.10 API & Build JAR
         run: |
           unzip -o doomsday-mod-*.zip
           MOD_DIR=$(dirname "$(find . -maxdepth 2 -name build.gradle | head -n 1)")
@@ -23,6 +23,8 @@ jobs:
           cd "$MOD_DIR"
           sed -i "s|https://files.minecraftforge.net/maven|https://maven.minecraftforge.net/|g" build.gradle
           sed -i "s|net.minecraftforge.gradle:ForgeGradle:1.2-SNAPSHOT|com.anatawa12.forge:ForgeGradle:1.2-1.1.0|g" build.gradle
+          python3 -c 'import re; p="src/main/java/com/doomsday/mod/DoomsdayMod.java"; s=open(p).read(); s=re.sub(r"(registerModEntity\([^;]+, true),\s*0x[0-9A-Fa-f]+,\s*0x[0-9A-Fa-f]+\);", r"\1);", s); open(p,"w").write(s)'
+          python3 -c 'import re; p="src/main/java/com/doomsday/mod/client/CinematicManager.java"; s=open(p).read(); s=re.sub(r"@SubscribeEvent\s+public void onCameraSetup\(EntityViewRenderEvent\.CameraSetup event\) \{[^}]+\{[^}]+\}[^}]+\{[^}]+\}\s*\}", "", s); s=s.replace("if (shakeTicks > 0) shakeTicks--;", "if (shakeTicks > 0) { mc.thePlayer.rotationYaw += (rand.nextFloat() - 0.5F) * shakeStrength * 1.5F; mc.thePlayer.rotationPitch += (rand.nextFloat() - 0.5F) * shakeStrength * 1.0F; shakeTicks--; }"); open(p,"w").write(s)'
           gradle setupDecompWorkspace build
       - name: Upload Mod JAR
         uses: actions/upload-artifact@v4
