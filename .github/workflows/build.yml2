@@ -1,0 +1,58 @@
+name: Build Doomsday Mod 1.7.10
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '8'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '4.4.1'
+      - name: Unzip, Patch 1.7.10 API & Build JAR
+        run: |
+          unzip -o doomsday-mod-*.zip
+          MOD_DIR=$(dirname "$(find . -maxdepth 2 -name build.gradle | head -n 1)")
+          echo "MOD_DIR=$MOD_DIR" >> $GITHUB_ENV
+          cd "$MOD_DIR"
+          sed -i "s|https://files.minecraftforge.net/maven|https://maven.minecraftforge.net/|g" build.gradle
+          sed -i "s|net.minecraftforge.gradle:ForgeGradle:1.2-SNAPSHOT|com.anatawa12.forge:ForgeGradle:1.2-1.1.0|g" build.gradle
+          # Fix 1.7.10 EntityRegistry.registerModEntity (7 args, no egg colors)
+          sed -i -E 's/(registerModEntity\([^;]+, true), 0x[0-9A-Fa-f]+, 0x[0-9A-Fa-f]+\);/\1);/g' src/main/java/com/doomsday/mod/DoomsdayMod.java
+          # Fix 1.7.10 CameraSetup -> direct player camera shake in onClientTick
+          python3 - << 'EOF'
+          p = "src/main/java/com/doomsday/mod/client/CinematicManager.java"
+          s = open(p).read()
+          old = """    @SubscribeEvent
+          public void onCameraSetup(EntityViewRenderEvent.CameraSetup event) {
+              if (cinematicEnabled) {
+                  event.roll = (float) Math.sin(System.currentTimeMillis() * 0.0011) * 1.45F;
+              }
+              if (shakeTicks > 0) {
+                  event.yaw += (rand.nextFloat() - 0.5F) * shakeStrength * 2.0F;
+                  event.pitch += (rand.nextFloat() - 0.5F) * shakeStrength * 2.0F;
+                  event.roll += (rand.nextFloat() - 0.5F) * shakeStrength;
+              }
+          }"""
+          new = """    private void applyShakeTick(Minecraft mc) {
+              if (shakeTicks > 0 && mc.thePlayer != null) {
+                  mc.thePlayer.rotationYaw += (rand.nextFloat() - 0.5F) * shakeStrength * 1.8F;
+                  mc.thePlayer.rotationPitch += (rand.nextFloat() - 0.5F) * shakeStrength * 1.2F;
+              }
+          }"""
+          s = s.replace(old, new)
+          s = s.replace("if (shakeTicks > 0) shakeTicks--;", "if (shakeTicks > 0) { applyShakeTick(mc); shakeTicks--; }")
+          open(p, "w").write(s)
+          EOF
+          gradle setupDecompWorkspace build
+      - name: Upload Mod JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: doomsday-mod-jar
+          path: ${{ env.MOD_DIR }}/build/libs/*.jar
